@@ -8,7 +8,7 @@ React + Vite + Firebase Firestore retail management app. Currency: INR (₹). Th
 - Purchase entry with product upsert and atomic stock-in transaction.
 - Sales billing with stock validation, atomic stock-out transaction, sale-time purchase-cost snapshot, invoice print preview and WhatsApp customer message.
 - Product list and stock views: Available Stock, Sold Items, Unsold Items, Purchase History, Sales History, Return Stock In and Return Stock Out. No Damaged Stock module.
-- Income and business withdrawal entries.
+- Income, expense entry (Admin/Master Admin can add and edit expenses), and business withdrawal entries.
 - Date-range reports, P&L summary and Excel export (`Summary` + `Transactions` sheets).
 - Monthly closing summary with duplicate-close prevention and month lock. This does not distribute or retain profit.
 - Firestore rules for role-based access and stock / ledger collections.
@@ -39,11 +39,10 @@ React + Vite + Firebase Firestore retail management app. Currency: INR (₹). Th
 
 - **Customer Return:** choose the original sales invoice and product. The app checks the original invoice's unreturned quantity. The refund is calculated from the original unit price and allocated invoice discount. The customer balance ledger is reduced by the refund amount.
 - **Return destination:** choose **Return Stock In** to hold returned items separately from available stock, or **Available Stock** only when the returned item is resellable.
-- **Supplier Return Out:** quantity is deducted only from `products.returnStock`; available stock is not changed. The original purchase cost is recorded as a pending supplier receivable.
 - **Supplier refund:** record the actual amount received and choose Cash or Bank. Only this receipt creates a `SUPPLIER_REFUND` income/fund entry. Partial refunds are supported and cannot exceed the pending receivable.
 - **Sale price guard:** unit selling price and effective unit price after discount must both be at least the current product cost price. The same check is repeated inside the Firestore transaction.
 
-The updated Firestore rules include `supplierReceivables`, `supplierRefunds`, and `customerBalances`. Publish the included `firestore.rules` to Firebase before using these new workflows. Existing product documents without `returnStock` are treated as zero until a return is recorded. The ZIP does not include Firebase credentials; configure `.env` as described above.
+The updated Firestore rules support Customer Returns and Cash/Bank refund transactions. Publish the included `firestore.rules` to Firebase before using the updated workflows. Existing product documents without `returnStock` are treated as zero until a return is recorded. The ZIP does not include Firebase credentials; configure `.env` as described above.
 
 
 ## Return workflow validation update (16 Dec 2026)
@@ -51,7 +50,7 @@ The updated Firestore rules include `supplierReceivables`, `supplierRefunds`, an
 - New sales initialize `returnedQuantity` and `returnedAmount` to zero. Older sales without these fields are treated as having no previous returns.
 - Customer return value is calculated proportionally from the original invoice net total after discount. Partial returns use the remaining invoice value, and the final return receives only the exact remaining amount. Sale transactions add the billed amount to the customer ledger; returns reduce that same ledger. This ledger is cumulative billed value less returns, not an unpaid-debt balance or payment-reconciliation module.
 - Return Stock In remains separate from available stock; only the explicit Available Stock disposition increases available quantity.
-- Supplier Return Out decreases Return Stock and creates a pending supplier receivable. Supplier refunds are recorded against that receivable and create an income/fund entry only when received.
+- Supplier Return Out and Supplier Receivable workflows are not included. Customer Return remains available.
 - Selling price and effective unit price after discount are checked against the current product cost both before and inside the sale transaction.
 
 Build note: source syntax was checked using the TypeScript JSX transpiler. Dependencies are not installed in this environment, so a Vite production build and live Firebase transaction test were not performed.
@@ -72,3 +71,32 @@ Build note: source syntax was checked using the TypeScript JSX transpiler. Depen
 Credit Sale is not supported. Each sale records a `SALE_RECEIPT` fund transaction as Cash or Bank inflow. A customer return is linked to its original sales invoice, limited to the unreturned invoice quantity/value, and records a `CUSTOMER_REFUND_PAID` fund transaction as an outflow using the same Cash/Bank method as the original invoice. Customer returns do not create or adjust a customer credit-balance ledger. Supplier refunds remain Cash/Bank inflows only when the refund is actually received.
 
 Publish the included `firestore.rules` after reviewing it for your Firebase project. The rules allow staff to create only Cash/Bank sale receipt fund transactions; admin-only refund and supplier-fund actions remain restricted.
+
+## Direct password management (inside Settings)
+
+The Settings page includes **Change Password** for all roles. The role permissions are enforced again on the server:
+- `master`: change own password and any active Admin/Staff account.
+- `admin`: change own password and active Staff accounts only.
+- `staff`: change own password only.
+
+Password updates use Firebase Callable Cloud Functions (`listManagedAccounts` and `setAccountPassword`); passwords are never written to Firestore. Deploy the functions from the project root with:
+
+```bash
+cd functions
+npm install
+cd ..
+firebase deploy --only functions
+```
+
+The Firebase project must have Email/Password Authentication enabled, and each account must have an active `users/{uid}` profile with `role` set to `master`, `admin`, or `staff`. Deploy using a Firebase project with Cloud Functions billing enabled. The Settings password controls will report an error until the functions are deployed.
+
+
+## Expense management update (16 Dec 2026)
+- Added an Expenses navigation page for Admin and Master Admin.
+- Expense fields: date, category, description, amount, Cash/Bank payment type and remark.
+- Admin and Master Admin can add new expense records and edit existing expense records.
+- Expense records are included in the existing date-filtered reports and monthly closing expense calculation.
+- No Delete Data option has been added.
+
+## Existing test data cleanup status
+The owner's live Firebase Purchase and Sales test records have **not** been deleted by preparing this ZIP. This environment does not have access to the owner's Firebase project credentials. Delete only the test documents in the `purchases` and `sales` Firestore collections from the intended Firebase project after taking a backup; do not delete `users` or other collections. Related stock quantities and stock movement history may still reflect those transactions and need a separate review before live use.

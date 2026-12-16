@@ -26,8 +26,6 @@ service cloud.firestore {
     match /sales/{id} { allow read: if activeUser(); allow create: if staffOrAbove(); allow update: if admin(); allow delete: if master(); }
     match /stockMovements/{id} { allow read: if activeUser(); allow create: if staffOrAbove(); allow update, delete: if master(); }
     match /returns/{id} { allow read: if activeUser(); allow create: if admin(); allow update, delete: if master(); }
-    match /supplierReceivables/{id} { allow read, create, update: if admin(); allow delete: if master(); }
-    match /supplierRefunds/{id} { allow read, create: if admin(); allow update, delete: if master(); }
     match /fundTransactions/{id} {
       allow read: if activeUser();
       allow create: if admin() || (role() == 'staff'
