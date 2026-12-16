@@ -35,21 +35,40 @@ React + Vite + Firebase Firestore retail management app. Currency: INR (₹). Th
 - Transaction edit screens with before/after snapshots are not implemented in this build. The audit collection is scaffolding only; transaction deletion is unavailable.
 - The build must be run in an environment with npm registry access. Firebase rules and live role permissions must be tested before business use.
 
-## Scope of this delivery (2026-12-16)
+## Return and price-control workflows (updated)
 
-Implemented in this delivery:
-- Dashboard Purchase, Sales and Return totals now follow the selected month. Current stock remains the live stock balance.
-- New Purchase, Sales, Income, Withdrawal and Return entries are blocked in the app when their transaction month is closed.
-- Firestore create rules also reject dated transaction documents for a closed month. Since purchase/sale/return stock changes are performed in the same Firestore transaction as their dated record, a rejected record causes that atomic transaction to fail.
-- P&L is calculated from sales revenue less sale-time COGS and sales expenses, plus other income, less recorded operating expenses. Purchases are inventory acquisition and are not subtracted again as an expense; withdrawals are cash movements, not operating expenses.
+- **Customer Return:** choose the original sales invoice and product. The app checks the original invoice's unreturned quantity. The refund is calculated from the original unit price and allocated invoice discount. The customer balance ledger is reduced by the refund amount.
+- **Return destination:** choose **Return Stock In** to hold returned items separately from available stock, or **Available Stock** only when the returned item is resellable.
+- **Supplier Return Out:** quantity is deducted only from `products.returnStock`; available stock is not changed. The original purchase cost is recorded as a pending supplier receivable.
+- **Supplier refund:** record the actual amount received and choose Cash or Bank. Only this receipt creates a `SUPPLIER_REFUND` income/fund entry. Partial refunds are supported and cannot exceed the pending receivable.
+- **Sale price guard:** unit selling price and effective unit price after discount must both be at least the current product cost price. The same check is repeated inside the Firestore transaction.
 
-Intentionally not included / not verified:
-- Transaction edit screens and before/after Edit History are deferred; the existing audit collection is not represented as a completed feature.
-- Live Firebase role testing is not possible without access to the user's actual Firebase project and test accounts. The supplied Firestore rules are a static ruleset for deployment and must be tested in Firebase Emulator / Rules Playground before production use.
-- Production build could not be run in this environment because npm dependencies are not cached and npm registry access failed (DNS / network). Run `npm install` and `npm run build` on a machine with registry access before deployment.
-- The invoice is a browser print preview, not a tax-compliant invoice. WhatsApp opens a wa.me link, not a Business API integration.
+The updated Firestore rules include `supplierReceivables`, `supplierRefunds`, and `customerBalances`. Publish the included `firestore.rules` to Firebase before using these new workflows. Existing product documents without `returnStock` are treated as zero until a return is recorded. The ZIP does not include Firebase credentials; configure `.env` as described above.
 
-## Deferred by request
-- 50:50 Partner Profit Sharing.
-- Profit Retention / Investment Ledger.
-- Transaction editing and Edit History.
+
+## Return workflow validation update (16 Dec 2026)
+- Customer returns now update the original sales invoice's `returnedQuantity` and `returnedAmount` fields atomically. Remaining return quantity is calculated from the invoice counters, avoiding unsupported Firestore transaction queries and preventing concurrent over-returns.
+- New sales initialize `returnedQuantity` and `returnedAmount` to zero. Older sales without these fields are treated as having no previous returns.
+- Customer return value is calculated proportionally from the original invoice net total after discount. Partial returns use the remaining invoice value, and the final return receives only the exact remaining amount. Sale transactions add the billed amount to the customer ledger; returns reduce that same ledger. This ledger is cumulative billed value less returns, not an unpaid-debt balance or payment-reconciliation module.
+- Return Stock In remains separate from available stock; only the explicit Available Stock disposition increases available quantity.
+- Supplier Return Out decreases Return Stock and creates a pending supplier receivable. Supplier refunds are recorded against that receivable and create an income/fund entry only when received.
+- Selling price and effective unit price after discount are checked against the current product cost both before and inside the sale transaction.
+
+Build note: source syntax was checked using the TypeScript JSX transpiler. Dependencies are not installed in this environment, so a Vite production build and live Firebase transaction test were not performed.
+
+## Accounting corrections in this source revision
+- Cash/Bank sales are recorded as fully paid; they do not create an outstanding customer receivable. The customer balance record remains at its prior net balance and stores the last sale amount/payment mode. A customer return posts the invoice-linked refund as a customer credit (negative balance) for follow-up/refund handling.
+- Supplier refunds are no longer written to ordinary `incomes`, so they do not inflate operating income or profit. Each receipt is stored in `fundTransactions` with its Cash/Bank payment channel and appears in transaction reports.
+- Sales reports and monthly closing calculations deduct invoice-linked returned amounts and returned quantities when calculating net revenue and COGS.
+- Publish the included Firestore rules before use. A real Firebase integration test and production build still require the owner's Firebase configuration and dependency installation.
+
+## Known scope limits
+- This source records supplier refund receipts in a Cash/Bank transaction ledger; it does not yet provide a reconciled live Cash and Bank balance dashboard.
+- Monthly closing locks a monthly summary. The optional 50:50 partner distribution and retained-profit investment posting are not implemented in this source revision.
+- Supplier return valuation uses the product's current stored purchase cost, not a per-purchase batch/lot cost. If the same SKU is purchased at different costs, reconcile supplier return values against the original purchase invoice.
+
+## Cash/Bank-only sales and customer refunds
+
+Credit Sale is not supported. Each sale records a `SALE_RECEIPT` fund transaction as Cash or Bank inflow. A customer return is linked to its original sales invoice, limited to the unreturned invoice quantity/value, and records a `CUSTOMER_REFUND_PAID` fund transaction as an outflow using the same Cash/Bank method as the original invoice. Customer returns do not create or adjust a customer credit-balance ledger. Supplier refunds remain Cash/Bank inflows only when the refund is actually received.
+
+Publish the included `firestore.rules` after reviewing it for your Firebase project. The rules allow staff to create only Cash/Bank sale receipt fund transactions; admin-only refund and supplier-fund actions remain restricted.
