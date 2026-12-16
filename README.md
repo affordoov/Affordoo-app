@@ -100,3 +100,11 @@ The Firebase project must have Email/Password Authentication enabled, and each a
 
 ## Existing test data cleanup status
 The owner's live Firebase Purchase and Sales test records have **not** been deleted by preparing this ZIP. This environment does not have access to the owner's Firebase project credentials. Delete only the test documents in the `purchases` and `sales` Firestore collections from the intended Firebase project after taking a backup; do not delete `users` or other collections. Related stock quantities and stock movement history may still reflect those transactions and need a separate review before live use.
+
+## Update: Bill Cancellation and Toast Messages (16 Dec 2026)
+- Sales Billing now includes Sales Bill History with an Admin/Master Admin-only Cancel Bill action.
+- Cancellation requires browser confirmation, marks the sale as cancelled (keeps the invoice for audit), restores product stock, reduces sold quantity, and creates a Cash/Bank reversal outflow in the same Firestore transaction.
+- Bills with an existing customer return cannot be cancelled; process the return through the Customer Return workflow.
+- Cancelled bills are excluded from Dashboard Total Sales, Reports profit calculations, and Monthly Closing calculations.
+- Success and error notifications display at the top-right and automatically dismiss after 3 seconds.
+- Firestore live behavior still requires deployment/testing against the user's Firebase project. Production build could not be completed in this environment because npm install timed out.
