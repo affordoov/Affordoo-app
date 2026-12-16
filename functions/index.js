@@ -46,7 +46,8 @@ exports.setAccountPassword = onCall(async (request) => {
   if (!targetSnap.exists || targetSnap.data().active !== true) throw new HttpsError('not-found', 'Active target account not found.');
   const targetRole = targetSnap.data().role || 'staff';
   if (!self && caller.role === 'admin' && targetRole !== 'staff') throw new HttpsError('permission-denied', 'Admin can change Staff passwords only.');
-  if (!self && caller.role !== 'master' && caller.role !== 'admin') throw new HttpsError('permission-denied', 'Not permitted.');
+  if (!self && caller.role === 'master' && !['admin', 'staff'].includes(targetRole)) throw new HttpsError('permission-denied', 'Master Admin can manage Admin and Staff accounts only.');
+  if (!self && !['master', 'admin'].includes(caller.role)) throw new HttpsError('permission-denied', 'Not permitted.');
   await getAuth().updateUser(targetUid, { password });
   await db.collection('passwordAudit').add({ changedBy: caller.uid, targetUid, targetRole, changedAt: new Date().toISOString() });
   return { success: true };

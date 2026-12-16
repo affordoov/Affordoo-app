@@ -108,3 +108,23 @@ The owner's live Firebase Purchase and Sales test records have **not** been dele
 - Cancelled bills are excluded from Dashboard Total Sales, Reports profit calculations, and Monthly Closing calculations.
 - Success and error notifications display at the top-right and automatically dismiss after 3 seconds.
 - Firestore live behavior still requires deployment/testing against the user's Firebase project. Production build could not be completed in this environment because npm install timed out.
+
+
+## Return Stock Out workflow (updated 16 Dec 2026)
+
+In Stock Management, choose **Return Stock Out** as the return workflow, select the product, enter a quantity no greater than the current Return Stock In balance, provide the supplier/vendor and a reason, then save. The app decreases `products.returnStock`, creates a `returns` record with type `Return Stock Out`, and records a `RETURN_STOCK_OUT` stock movement atomically. This records the physical return to the supplier; it does not assume or create a supplier refund/payment because the app has no confirmed supplier-refund amount or payment-method input.
+
+## Verification status
+
+The source JSX was transpiled for syntax validation after the latest update. A full Vite production build and Firebase live tests still require dependency installation and the user's Firebase project configuration/credentials. Deploy `firestore.rules` and the callable Cloud Functions from the configured Firebase project before using password administration in production.
+
+
+## Final source review updates (16 Dec 2026)
+- Staff product updates are constrained to a matching stock decrease and sold-quantity increase; staff sales require a matching product stock update and Cash/Bank sale receipt in the same transaction.
+- Master Admin password management is limited to the Master Admin's own password plus active Admin/Staff accounts; Admin remains limited to own password and Staff accounts; Staff can change own password only.
+- Income and Withdrawal entries now also create matching Cash/Bank fund ledger transactions atomically.
+- Customer returns placed into Available Stock reduce COGS; returns placed into Return Stock In remain non-resellable and do not reverse COGS.
+- Date defaults use the device's local calendar date rather than UTC, avoiding date shifts for users in UAE time zones.
+
+## Remaining deployment checks
+This source archive has not been production-build tested in this environment: `npm install` timed out, so Vite dependencies were not installed. Firebase Rules have been edited but not deployed or validated by the Firebase Rules simulator, and callable Cloud Functions have not been deployed. Live Firebase behavior, including role-based access, password updates, ledger transactions, returns, and monthly closing, must be tested in the owner's Firebase project before production use. The ZIP contains `.env.example` placeholders only; it does not contain private Firebase credentials or live database data.

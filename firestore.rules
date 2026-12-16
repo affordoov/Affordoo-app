@@ -9,6 +9,38 @@ service cloud.firestore {
     function admin() { return role() in ['master', 'admin']; }
     function master() { return role() == 'master'; }
     function staffOrAbove() { return role() in ['master', 'admin', 'staff']; }
+    function validStaffSale() {
+      let productPath = /databases/$(database)/documents/products/$(request.resource.data.productId);
+      let before = get(productPath).data;
+      let after = getAfter(productPath).data;
+      return request.resource.data.productId is string
+        && request.resource.data.quantity is number
+        && request.resource.data.quantity > 0
+        && request.resource.data.quantity % 1 == 0
+        && request.resource.data.unitPrice is number
+        && request.resource.data.unitPrice >= 0
+        && request.resource.data.discount is number
+        && request.resource.data.discount >= 0
+        && request.resource.data.total is number
+        && request.resource.data.total > 0
+        && request.resource.data.payment in ['Cash', 'Bank']
+        && exists(productPath)
+        && after.stock == before.stock - request.resource.data.quantity
+        && after.soldQty == before.get('soldQty', 0) + request.resource.data.quantity
+        && request.resource.data.total >= request.resource.data.quantity * request.resource.data.unitPrice - request.resource.data.discount - 0.01
+        && request.resource.data.total <= request.resource.data.quantity * request.resource.data.unitPrice - request.resource.data.discount + 0.01;
+    }
+    function validStaffSaleReceipt() {
+      let salePath = /databases/$(database)/documents/sales/$(request.resource.data.referenceId);
+      return request.resource.data.type == 'SALE_RECEIPT'
+        && request.resource.data.direction == 'IN'
+        && request.resource.data.payment in ['Cash', 'Bank']
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && existsAfter(salePath)
+        && getAfter(salePath).data.payment == request.resource.data.payment
+        && getAfter(salePath).data.total == request.resource.data.amount;
+    }
     match /users/{uid} {
       allow read: if activeUser() && (request.auth.uid == uid || master());
       allow create, update, delete: if master();
@@ -20,19 +52,27 @@ service cloud.firestore {
       allow update: if admin() || (role() == 'staff'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock','soldQty','updatedAt'])
         && request.resource.data.stock is number && request.resource.data.stock >= 0
-        && request.resource.data.soldQty is number && request.resource.data.soldQty >= resource.data.get('soldQty', 0));
+        && request.resource.data.soldQty is number
+        && request.resource.data.soldQty > resource.data.get('soldQty', 0)
+        && request.resource.data.stock < resource.data.stock
+        && (resource.data.stock - request.resource.data.stock) == (request.resource.data.soldQty - resource.data.get('soldQty', 0)));
     }
     match /purchases/{id} { allow read, create, update: if admin(); allow delete: if master(); }
-    match /sales/{id} { allow read: if activeUser(); allow create: if staffOrAbove(); allow update: if admin(); allow delete: if master(); }
-    match /stockMovements/{id} { allow read: if activeUser(); allow create: if staffOrAbove(); allow update, delete: if master(); }
+    match /sales/{id} { allow read: if activeUser(); allow create: if admin() || (role() == 'staff' && validStaffSale()); allow update: if admin(); allow delete: if master(); }
+    match /stockMovements/{id} { allow read: if activeUser(); allow create: if admin() || (role() == 'staff' && request.resource.data.type == 'SALE_OUT' && existsAfter(/databases/$(database)/documents/sales/$(request.resource.data.referenceId))); allow update, delete: if master(); }
     match /returns/{id} { allow read: if activeUser(); allow create: if admin(); allow update, delete: if master(); }
     match /fundTransactions/{id} {
       allow read: if activeUser();
       allow create: if admin() || (role() == 'staff'
-        && request.resource.data.type == 'SALE_RECEIPT'
-        && request.resource.data.direction == 'IN'
-        && request.resource.data.payment in ['Cash', 'Bank']);
-      allow update, delete: if master();
+        && validStaffSaleReceipt());
+      allow update: if master() || (role() == 'admin'
+        && resource.data.type == 'EXPENSE_PAYMENT'
+        && request.resource.data.type == 'EXPENSE_PAYMENT'
+        && request.resource.data.referenceId == resource.data.referenceId
+        && request.resource.data.direction == 'OUT'
+        && request.resource.data.payment in ['Cash', 'Bank']
+        && request.resource.data.amount is number && request.resource.data.amount > 0);
+      allow delete: if master();
     }
     match /customerBalances/{id} { allow read: if activeUser(); allow create, update: if staffOrAbove(); allow delete: if master(); }
     match /expenses/{id} { allow read, write: if admin(); }
