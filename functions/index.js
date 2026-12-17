@@ -13,6 +13,36 @@ async function callerProfile(request) {
   return { uid: request.auth.uid, ...snap.data() };
 }
 
+exports.resolveUsername = onCall(async (request) => {
+  const username = String(request.data?.username || '').trim().toLowerCase();
+  if (!/^[a-z0-9._-]{3,24}$/.test(username)) throw new HttpsError('invalid-argument', 'Enter a valid username.');
+  const index = await db.collection('usernames').doc(username).get();
+  if (!index.exists) throw new HttpsError('not-found', 'Username not found.');
+  const authUser = await getAuth().getUser(index.data().uid);
+  if (!authUser.email) throw new HttpsError('failed-precondition', 'This account has no email sign-in configured.');
+  return { email: authUser.email };
+});
+
+exports.setAccountUsername = onCall(async (request) => {
+  const caller = await callerProfile(request);
+  if (!['master', 'admin'].includes(caller.role)) throw new HttpsError('permission-denied', 'Only Admin or Master Admin can manage usernames.');
+  const targetUid = String(request.data?.targetUid || '');
+  const username = String(request.data?.username || '').trim().toLowerCase();
+  if (!targetUid || !/^[a-z0-9._-]{3,24}$/.test(username)) throw new HttpsError('invalid-argument', 'Username must be 3–24 characters: letters, numbers, dot, underscore or hyphen.');
+  const target = await db.collection('users').doc(targetUid).get();
+  if (!target.exists || target.data().active !== true) throw new HttpsError('not-found', 'Active account not found.');
+  const newRef = db.collection('usernames').doc(username);
+  const oldUsername = String(target.data().username || '').toLowerCase();
+  await db.runTransaction(async tx => {
+    const newSnap = await tx.get(newRef);
+    if (newSnap.exists && newSnap.data().uid !== targetUid) throw new HttpsError('already-exists', 'This username is already in use.');
+    if (oldUsername && oldUsername !== username) { const oldRef = db.collection('usernames').doc(oldUsername); const oldSnap = await tx.get(oldRef); if (oldSnap.exists && oldSnap.data().uid === targetUid) tx.delete(oldRef); }
+    tx.set(newRef, { uid: targetUid, updatedAt: new Date().toISOString() });
+    tx.update(db.collection('users').doc(targetUid), { username, usernameUpdatedAt: new Date().toISOString(), usernameUpdatedBy: caller.uid });
+  });
+  return { success: true, username };
+});
+
 exports.listManagedAccounts = onCall(async (request) => {
   const caller = await callerProfile(request);
   if (!['master', 'admin', 'staff'].includes(caller.role)) throw new HttpsError('permission-denied', 'Not permitted.');
@@ -25,10 +55,10 @@ exports.listManagedAccounts = onCall(async (request) => {
   for (const d of snap.docs) {
     const data = d.data();
     if (data.active !== true) continue;
-    if (caller.role === 'admin' && data.role !== 'staff' && d.id !== caller.uid) continue;
+    
     try {
       const au = await getAuth().getUser(d.id);
-      accounts.push({ uid: d.id, role: data.role || 'staff', name: data.name || '', email: au.email || '' });
+      accounts.push({ uid: d.id, role: data.role || 'staff', name: data.name || '', email: au.email || '', username: data.username || '' });
     } catch (_) {}
   }
   return { accounts };

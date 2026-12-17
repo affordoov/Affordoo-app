@@ -128,3 +128,9 @@ The source JSX was transpiled for syntax validation after the latest update. A f
 
 ## Remaining deployment checks
 This source archive has not been production-build tested in this environment: `npm install` timed out, so Vite dependencies were not installed. Firebase Rules have been edited but not deployed or validated by the Firebase Rules simulator, and callable Cloud Functions have not been deployed. Live Firebase behavior, including role-based access, password updates, ledger transactions, returns, and monthly closing, must be tested in the owner's Firebase project before production use. The ZIP contains `.env.example` placeholders only; it does not contain private Firebase credentials or live database data.
+
+## Username sign-in and account username management
+
+Users sign in with their assigned username and password. Firebase Authentication continues to use the account email internally; the `resolveUsername` callable resolves a username to that account's email before the normal Firebase password sign-in. Do not store passwords in Firestore. Deploy the updated Cloud Functions before using username sign-in. An Admin or Master Admin must assign a unique username to each active account from Settings → Username Management. Usernames are 3–24 characters and may contain letters, numbers, dots, underscores, and hyphens.
+
+The updated `listManagedAccounts`, `resolveUsername`, and `setAccountUsername` callable functions require deploying the `functions` directory. Purchase and sales Cancel/Delete actions are Master Admin only. Delete is a reversible-ledger-preserving soft delete: it marks the source transaction and creates matching stock and Cash/Bank reversal entries rather than physically erasing financial history. Purchase reversal is blocked if the purchased quantity is no longer in available stock; sales reversal is blocked if the invoice has customer returns.
